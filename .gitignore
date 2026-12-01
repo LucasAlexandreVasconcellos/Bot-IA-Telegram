@@ -29,3 +29,6 @@ charts/
 .coverage
 htmlcov/
 .ruff_cache/
+
+# Logs do bot
+logs/
