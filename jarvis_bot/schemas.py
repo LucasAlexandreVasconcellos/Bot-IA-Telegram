@@ -44,9 +44,33 @@ class RoteamentoConsulta(BaseModel):
             "tipo_solicitacao seja 'banco_dados'. Caso seja 'geral_ou_externo', retorne 'SELECT 1'."
         ),
     )
+    # --- Métodos probabilísticos (Integração End-to-End). Todos opcionais: o padrão é não analisar. ---
+    analise: Literal["nenhuma", "intervalo_confianca", "projecao", "probabilidade_meta", "anomalias"] = Field(
+        "nenhuma",
+        description=(
+            "Somente se o usuário pedir explicitamente: intervalo de confiança/margem de erro "
+            "('intervalo_confianca'), projeção/previsão/tendência futura ('projecao'), chance de atingir "
+            "uma meta ('probabilidade_meta') ou valores fora do padrão ('anomalias'). Caso contrário, 'nenhuma'."
+        ),
+    )
+    coluna_valor: Optional[str] = Field(
+        None, description="Coluna numérica do resultado SQL usada na análise ou no gráfico (ex.: 'valor_monetario')."
+    )
+    coluna_rotulo: Optional[str] = Field(
+        None, description="Coluna do resultado SQL usada como rótulo (ex.: 'periodo' ou 'loja')."
+    )
+    meta: Optional[float] = Field(
+        None, description="Valor-alvo informado pelo usuário, na mesma unidade da coluna, para 'probabilidade_meta'."
+    )
+    horizonte: int = Field(1, description="Períodos à frente para 'projecao' (1 a 6).")
 
     @model_validator(mode="after")
     def _validar_roteamento_sql(self) -> "RoteamentoConsulta":
+        self.horizonte = min(max(int(self.horizonte or 1), 1), 6)
+        if self.tipo_solicitacao != "banco_dados":
+            self.analise = "nenhuma"  # análises só existem sobre dados corporativos
+        if self.analise == "probabilidade_meta" and (self.meta is None or not math.isfinite(self.meta)):
+            self.analise = "nenhuma"  # sem meta não há probabilidade a calcular
         sql_limpo = limpar_markdown_sql(self.sql_query)
         if not sql_limpo:
             raise ValueError("sql_query não pode ser vazia.")
@@ -84,6 +108,10 @@ class EstruturaGrafico(BaseModel):
     )
     label_eixo_x: Optional[str] = Field(None, description="Nome do eixo X.")
     label_eixo_y: Optional[str] = Field(None, description="Nome do eixo Y.")
+    # Preenchidos apenas pelo código (métodos probabilísticos): faixa de incerteza e marca de estimativa.
+    faixa_inferior: Optional[List[float]] = Field(None, description="Não preencher (uso interno).")
+    faixa_superior: Optional[List[float]] = Field(None, description="Não preencher (uso interno).")
+    estimativa: bool = Field(False, description="Não preencher (uso interno).")
 
     @model_validator(mode="after")
     def _validar_consistencia_grafico(self) -> "EstruturaGrafico":
@@ -113,6 +141,16 @@ class EstruturaGrafico(BaseModel):
                 raise ValueError("Todos os valores do gráfico devem ser números finitos.")
             if v < 0:
                 raise ValueError("Valores negativos não são permitidos em valores_y do gráfico.")
+
+        faixas = (self.faixa_inferior, self.faixa_superior)
+        if any(f is not None for f in faixas):
+            if any(f is None for f in faixas) or self.tipo == "pizza":
+                raise ValueError("Faixa de incerteza exige limites inferior e superior (e não se aplica a pizza).")
+            for f in faixas:
+                if len(f) != len(self.valores_y) or not all(math.isfinite(x) and not isinstance(x, bool) for x in f):
+                    raise ValueError("Faixa de incerteza com tamanho divergente ou valores não finitos.")
+            if any(lo > hi for lo, hi in zip(*faixas)):
+                raise ValueError("Limite inferior maior que o superior na faixa de incerteza.")
 
         if self.tipo == "pizza":
             if any(v <= 0 for v in self.valores_y) or sum(self.valores_y) <= 0:

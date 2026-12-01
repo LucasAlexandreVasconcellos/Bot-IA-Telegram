@@ -1,11 +1,12 @@
 """
-Renderização isolada e validada de gráficos na Sandbox Python.
+Renderização isolada e validada de gráficos em Seaborn na Sandbox Python.
 - Valida `EstruturaGrafico` antes de executar (sem truncar tamanhos divergentes em silêncio — DEF-009).
 - Gera nomes únicos com `uuid4` evitando colisão concorrente.
 - Não copia arquivos `.db` desnecessários durante a plotagem.
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -15,6 +16,63 @@ from jarvis_bot.schemas import EstruturaGrafico
 from sandbox_ambiente.executor_sandbox import executar_codigo_sandbox
 
 logger = logging.getLogger("jarvis.charts")
+
+
+# Script executado na sandbox. Recebe os dados validados como JSON literal (nunca código vindo da IA).
+_MODELO_SEABORN = r'''
+import json
+import numpy as np
+import seaborn as sns
+from matplotlib.ticker import FuncFormatter
+
+d = json.loads(__DADOS__)
+
+def br(v, casas=2):
+    s = f"{v:,.{casas}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+sns.set_theme(style="whitegrid", context="talk", font_scale=0.8)
+n = len(d["valores_y"])
+paleta = sns.color_palette("crest", n_colors=max(n, 3))
+fig, ax = plt.subplots(figsize=(9, 5.2))
+x = list(range(n))
+faixa = d.get("faixa_inferior") is not None
+
+if d["tipo"] == "barra":
+    sns.barplot(x=d["rotulos_x"], y=d["valores_y"], hue=d["rotulos_x"], palette=paleta, legend=False, ax=ax)
+    if faixa:
+        erros = np.array([[v - lo for v, lo in zip(d["valores_y"], d["faixa_inferior"])],
+                          [hi - v for v, hi in zip(d["valores_y"], d["faixa_superior"])]])
+        ax.errorbar(x, d["valores_y"], yerr=erros, fmt="none", ecolor="#333333", capsize=8, linewidth=2)
+    for i, v in enumerate(d["valores_y"]):
+        ax.annotate(br(v, 0) if abs(v) >= 1000 else br(v, 2), (i, v), ha="center", va="bottom",
+                    fontsize=9, xytext=(0, 3), textcoords="offset points")
+    ax.tick_params(axis="x", rotation=20)
+elif d["tipo"] == "linha":
+    sns.lineplot(x=x, y=d["valores_y"], marker="o", linewidth=2.4, color=paleta[-1], ax=ax,
+                 label="P50 (mediana simulada)" if faixa else None)
+    if faixa:
+        ax.fill_between(x, d["faixa_inferior"], d["faixa_superior"], alpha=0.25, color=paleta[n // 2],
+                        label="faixa P10–P90")
+        ax.legend(loc="best", fontsize=9)
+    ax.set_xticks(x)
+    ax.set_xticklabels(d["rotulos_x"], rotation=20, ha="right")
+else:
+    ax.pie(d["valores_y"], labels=d["rotulos_x"], autopct=lambda p: br(p, 1) + "%", startangle=140,
+           colors=paleta, wedgeprops={"edgecolor": "white", "linewidth": 1.5})
+    ax.axis("equal")
+
+if d["tipo"] != "pizza":
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: br(v, 0) if abs(v) >= 1000 else br(v, 2)))
+    ax.set_xlabel(d.get("label_eixo_x") or "")
+    ax.set_ylabel(d.get("label_eixo_y") or "")
+ax.set_title(d["titulo"], fontsize=13, fontweight="bold", pad=12)
+if d.get("estimativa"):
+    fig.text(0.99, 0.01, "ESTIMATIVA — não é dado real", fontsize=9, color="#B03A2E", ha="right", fontweight="bold")
+fig.tight_layout(rect=(0, 0.04, 1, 1))
+fig.savefig(__ARQUIVO__, dpi=150)
+plt.close(fig)
+'''
 
 
 class ErroRenderizacaoGrafico(RuntimeError):
@@ -39,51 +97,8 @@ def criar_grafico_sandbox(
     destino_dir = Path(pasta_saida) if pasta_saida else obter_config().pasta_charts
     nome_arquivo = f"grafico_jarvis_{uuid.uuid4().hex[:12]}.png"
 
-    codigo_grafico = f"""
-import numpy as np
-
-tipo = {repr(dados_validados.tipo)}
-titulo = {repr(dados_validados.titulo)}
-rotulos_x = {repr(dados_validados.rotulos_x)}
-valores_y = {repr(dados_validados.valores_y)}
-label_x = {repr(dados_validados.label_eixo_x)}
-label_y = {repr(dados_validados.label_eixo_y)}
-
-plt.figure(figsize=(8.5, 5.2))
-plt.style.use('ggplot')
-
-if tipo == "barra":
-    plt.bar(rotulos_x, valores_y, color='#1f77b4', edgecolor='black', alpha=0.88)
-    plt.xlabel(label_x or "Categorias")
-    plt.ylabel(label_y or "Valores")
-    plt.xticks(rotation=20, ha='right')
-
-elif tipo == "linha":
-    plt.plot(rotulos_x, valores_y, marker='o', color='#2ca02c', linewidth=2.5, markersize=6)
-    plt.xlabel(label_x or "Período")
-    plt.ylabel(label_y or "Valores")
-    plt.grid(True, linestyle='--', alpha=0.6)
-    plt.xticks(rotation=20, ha='right')
-
-elif tipo == "pizza":
-    num_fatias = len(valores_y)
-    cores = plt.cm.tab10(np.linspace(0, 1, max(num_fatias, 1)))
-    explode = [0.03] * num_fatias
-    plt.pie(
-        valores_y,
-        labels=rotulos_x,
-        autopct='%1.1f%%',
-        startangle=140,
-        colors=cores,
-        explode=explode,
-        wedgeprops={{"edgecolor": "white", "linewidth": 1.5}},
-    )
-
-plt.title(titulo, fontsize=12, fontweight='bold', pad=15)
-plt.tight_layout()
-plt.savefig({repr(nome_arquivo)}, dpi=160)
-plt.close()
-"""
+    dados_json = json.dumps(dados_validados.model_dump(), ensure_ascii=False)
+    codigo_grafico = _MODELO_SEABORN.replace("__DADOS__", repr(dados_json)).replace("__ARQUIVO__", repr(nome_arquivo))
     logger.info("Renderizando gráfico '%s' (%s) na Sandbox...", dados_validados.titulo, dados_validados.tipo)
     res_sandbox = executar_codigo_sandbox(
         codigo_python=codigo_grafico,

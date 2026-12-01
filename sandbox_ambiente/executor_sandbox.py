@@ -37,6 +37,7 @@ MODULOS_PERMITIDOS = frozenset(
         "re",
         "numpy",
         "matplotlib",
+        "seaborn",
         "sqlite3",
         "pandas",
     }
