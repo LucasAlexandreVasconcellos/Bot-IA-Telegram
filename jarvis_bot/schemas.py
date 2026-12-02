@@ -45,12 +45,12 @@ class RoteamentoConsulta(BaseModel):
         ),
     )
     # --- Métodos probabilísticos (Integração End-to-End). Todos opcionais: o padrão é não analisar. ---
-    analise: Literal["nenhuma", "intervalo_confianca", "projecao", "probabilidade_meta", "anomalias"] = Field(
+    analise: Literal["nenhuma", "intervalo_confianca", "projecao", "probabilidade_meta", "anomalias", "descritiva", "cenarios"] = Field(
         "nenhuma",
         description=(
             "Somente se o usuário pedir explicitamente: intervalo de confiança/margem de erro "
-            "('intervalo_confianca'), projeção/previsão/tendência futura ('projecao'), chance de atingir "
-            "uma meta ('probabilidade_meta') ou valores fora do padrão ('anomalias'). Caso contrário, 'nenhuma'."
+            "('intervalo_confianca'), análise descritiva, histograma, boxplot, média/mediana e distribuição ('descritiva'), projeção/previsão/tendência futura ('projecao'), chance de atingir "
+            "uma meta ('probabilidade_meta'), cenários pessimista/base/otimista ('cenarios') ou valores fora do padrão ('anomalias'). Caso contrário, 'nenhuma'."
         ),
     )
     coluna_valor: Optional[str] = Field(
