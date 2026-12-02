@@ -155,3 +155,20 @@ pip install git-filter-repo
 git filter-repo --path .env --invert-paths
 git push origin --force --all
 ```
+
+## Análise estatística descritiva (Seaborn)
+
+No Telegram, solicite: “Gere uma análise estatística descritiva das vendas de 2026, com histograma e boxplot”. O agente consulta os dados autorizados e sanitizados pelo fluxo MCP existente e calcula o resumo em Python. O painel é renderizado na sandbox e removido após envio. A análise descreve os registros retornados, não necessariamente toda a população; consultas truncadas são sinalizadas no texto. Outliers IQR são mantidos. Os métodos probabilísticos existentes permanecem independentes.
+
+Teste offline do módulo: `python -m unittest tests.test_analise_descritiva -v`.
+
+### Previsões e cenários — demonstração local
+
+- `projecao` usa Monte Carlo (5.000 simulações) sobre uma série positiva, cronológica e consecutiva, com no mínimo três registros. A janela é de 1 a 6 períodos **após o último registro consultado**, e não necessariamente após a data atual. P10–P90 é uma faixa simulada, não um intervalo de confiança da média nem uma garantia. Não misture meses, semanas, anos, lojas ou métricas.
+- `cenarios` usa média ± desvio padrão amostral e pesos heurísticos (não probabilidades calibradas). O intervalo de confiança da média continua sendo calculado por bootstrap. Análises descritivas e os demais métodos permanecem disponíveis.
+- O banco de referência já inclui quatro semanas em `Ago/2026`. O agente aceita o filtro semanal por `Agosto/2026` e `Ago/2026`.
+- Para ampliar os dados **sem sobrescrever o banco original**, execute `python -m jarvis_bot.massa_demonstracao`. A base `sandbox_jarvis_demo.db` contém 12 métricas sintéticas anuais e mensais de 2016 a 2026 (inclusive o ano completo hipotético), quatro semanas sintéticas de agosto e as demais métricas/vendas de referência. Os números financeiros seguem a convenção de milhões de reais do projeto; não representam uma empresa real. `--dirty` inclui casos de borda exclusivamente para teste de qualidade. Para repetir a criação, escolha outro nome `--sqlite-path sandbox_jarvis_demo_2.db`; arquivos existentes nunca são sobrescritos.
+- No `.env`, defina `DATABASE_URL=sqlite:///sandbox_jarvis_demo.db` e `USE_MCP=true`; reinicie o bot. O nome identifica a base sintética e as respostas corporativas recebem um aviso. Volte para `DATABASE_URL=` para usar a base local anterior. Esta extensão de massa sintética é SQLite; a integração PostgreSQL existente não foi alterada.
+- Teste: `OPENAI_API_KEY="" python -m pytest -q`. Testes específicos: `python -m pytest -q tests/test_previsao_cenarios_demo.py`.
+- Exemplos: "Utilizando o histórico semanal de faturamento de agosto de 2026, faça uma projeção para duas semanas pelo método Monte Carlo, com gráfico"; "Com o histórico mensal do Faturamento Líquido de janeiro a agosto de 2026, projete os dois meses seguintes" (base sintética); "Calcule os cenários pessimista, base e otimista do Faturamento Líquido mensal de 2025" (base sintética).
+- Não envie `.env`, bancos `.db`, gráficos, logs, caches ou `evals/resultados_comparacao.json` regenerado pelos testes no commit da implementação.

@@ -19,7 +19,7 @@ from typing import Literal, Sequence
 import numpy as np
 
 MINIMO_PONTOS = 3
-TipoAnalise = Literal["nenhuma", "intervalo_confianca", "projecao", "probabilidade_meta", "anomalias"]
+TipoAnalise = Literal["nenhuma", "intervalo_confianca", "projecao", "probabilidade_meta", "anomalias", "cenarios"]
 
 
 class AmostraInsuficiente(ValueError):
@@ -168,4 +168,13 @@ def executar_analise(tipo: TipoAnalise, valores: Sequence[float], rotulos: Seque
         return probabilidade_meta(valores, meta, simulacoes=simulacoes, semente=semente)
     if tipo == "anomalias":
         return detectar_anomalias(valores, rotulos)
+    if tipo == "cenarios":
+        from jarvis_bot.metodos_probabilisticos import simular_cenarios
+        arr = _limpar(valores)
+        _exigir(arr)
+        return ResultadoEstatistico(
+            metodo="cenários ilustrativos: média histórica ± desvio padrão amostral",
+            n=int(arr.size), resumo=simular_cenarios(arr), estimativa=True,
+            avisos=["Pesos heurísticos, não probabilidades calibradas; não constitui previsão temporal."],
+        )
     raise ValueError(f"análise desconhecida: {tipo}")
